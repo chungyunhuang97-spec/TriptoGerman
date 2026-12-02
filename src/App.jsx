@@ -8,6 +8,7 @@ import DayPanel, { cityColor } from './components/DayPanel';
 import SearchBox from './components/SearchBox';
 import Overview from './components/Overview';
 import Bookings from './components/Bookings';
+import { prefetchAll } from './lib/files';
 import Shopping from './components/Shopping';
 import BottomSheet, { sheetHeights } from './components/BottomSheet';
 import Settings, { PinDialog } from './components/Settings';
@@ -127,6 +128,14 @@ export default function App() {
   useEffect(() => {
     store.onNeedPin(() => setPinOpen(true));
   }, []);
+
+  // 票券附件先存到這台裝置，出國沒網路也打得開
+  const fileKey = useMemo(() => Object.values(items).flatMap((i) => (i.files || []).map((f) => f.id)).join(','), [items]);
+  useEffect(() => {
+    if (!fileKey) return;
+    const t = setTimeout(() => prefetchAll(store.getState().items), 3000);
+    return () => clearTimeout(t);
+  }, [fileKey]);
 
   useEffect(() => {
     if (days.length && !days.some((d) => d.id === dayId)) setDayId(pickDefaultDay(days));

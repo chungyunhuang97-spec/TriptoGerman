@@ -315,6 +315,35 @@ a { color: inherit; }
 .status.todo { border-color: #E4CDB8; color: var(--warn); background: var(--warn-soft); }
 .status.booked { border-color: #C9D5CE; color: var(--accent); background: var(--accent-soft); }
 .status.paid { border-color: var(--accent); color: #fff; background: var(--accent); }
+.bk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+
+/* 狀態分段按鈕：目前狀態永遠是實心的那一格 */
+.seg { display: inline-flex; padding: 2px; border-radius: 15px; background: var(--surface-2); border: 1px solid var(--line); }
+.seg-opt {
+  height: 26px; padding: 0 11px; border-radius: 13px; font-size: 12px; color: var(--text-3);
+  display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; transition: background .15s, color .15s;
+}
+.seg-opt:not(.on):hover { color: var(--text); }
+.seg-opt.on { font-weight: 500; box-shadow: 0 1px 2px rgba(30, 33, 36, .08); }
+.seg-opt.todo.on { background: var(--warn-soft); color: var(--warn); }
+.seg-opt.booked.on { background: var(--accent-soft); color: var(--accent); }
+.seg-opt.paid.on { background: var(--accent); color: #fff; }
+
+/* 票券附件 */
+.att { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.att-file, .att-add {
+  height: 28px; max-width: 100%; padding: 0 10px; border-radius: 6px; font-size: 12px;
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+}
+.att-file { background: var(--surface); border: 1px solid var(--line-strong); color: var(--text); }
+.att-file:hover { border-color: var(--text-3); }
+.att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+.att-add { border: 1px dashed var(--line-strong); color: var(--text-2); background: transparent; }
+.att-add:hover { border-color: var(--text-3); color: var(--text); }
+.att-add:disabled { opacity: .6; }
+.att-err { width: 100%; color: var(--prg); }
+.att-preview { display: block; width: 100%; border-radius: var(--radius); border: 1px solid var(--line); background: #fff; }
+.att-preview.pdf { height: 60vh; }
 .progress { height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; margin-top: 8px; }
 .progress > div { height: 100%; background: var(--accent); }
 .tip { font-size: 13px; color: var(--text-2); padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
