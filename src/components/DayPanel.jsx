@@ -8,11 +8,12 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import {
   GripVertical, Navigation, MapPinned, Pencil, Sunrise, Sunset, BedDouble, Plus, ExternalLink,
-  Thermometer, CloudSnow, ChevronRight
+  Thermometer, CloudSnow, ChevronRight, Footprints, TramFront, Car
 } from 'lucide-react';
 import { CATEGORIES, CITIES, MODES, CLIMATE, OUTDOOR_START, OUTDOOR_END } from '../lib/constants';
-import { fmtDate, endTime, fmtDuration, outdoorWarning, sundayWarning, moveHint, sunTimes, toMin, fromMin } from '../lib/util';
-import { openUrl, directionsUrl } from '../lib/links';
+import { fmtDate, endTime, fmtDuration, outdoorWarning, sundayWarning, sunTimes, toMin, fromMin } from '../lib/util';
+import { openUrl, directionsUrl, routeUrl } from '../lib/links';
+import { getTravel, estimateTravel, zonedIso } from '../lib/directions';
 import { forecast } from '../lib/weather';
 import { store } from '../lib/store';
 
@@ -74,6 +75,65 @@ function StopCard({ stop, index, day, color, selected, onSelect, onEdit, navApp,
         )}
       </div>
       {dragHandle}
+    </div>
+  );
+}
+
+const TRAVEL_MODES = [
+  { key: 'walk', icon: Footprints, label: '步行' },
+  { key: 'transit', icon: TramFront, label: '大眾運輸' },
+  { key: 'drive', icon: Car, label: '開車' }
+];
+
+/** 兩個景點之間：步行・大眾運輸・開車各要多久（點一下開啟該交通方式的路線） */
+function TravelHint({ from, to, day, navApp }) {
+  const tz = CITIES[day.city]?.tz;
+  const dep = zonedIso(day.date, endTime(from.time, from.duration) || from.time, tz);
+  const quick = useMemo(() => estimateTravel(from, to), [from.lat, from.lng, to.lat, to.lng]);
+  const [data, setData] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    setData(null);
+    getTravel(from, to, dep).then((d) => alive && d && setData(d));
+    return () => {
+      alive = false;
+    };
+  }, [from.lat, from.lng, to.lat, to.lng, dep]);
+
+  const t = data || quick;
+  const near = (t.walk?.km ?? 1) < 0.15;
+  if (near) return <div className="move-hint">就在附近・步行 1 分</div>;
+
+  const pending = !data;
+  const exact = data?.source === 'google';
+  const best = t.walk && t.walk.min <= 15 ? 'walk' : t.transit ? 'transit' : 'drive';
+  const km = (t.walk && t.walk.min <= 15 ? t.walk.km : t.drive?.km ?? t.transit?.km ?? t.walk?.km);
+
+  return (
+    <div className={`move-hint travel${pending ? ' pending' : ''}`}>
+      {TRAVEL_MODES.map(({ key, icon: Icon, label }) => {
+        const v = t[key];
+        if (!v) return null;
+        const approx = key === 'transit' && !exact;
+        return (
+          <a
+            key={key}
+            className={`travel-chip${best === key ? ' best' : ''}`}
+            href={routeUrl(from, to, key, navApp)}
+            target="_blank"
+            rel="noreferrer"
+            title={`${label}${approx ? '（估算）' : ''}・在地圖查看路線`}
+            aria-label={`${label} ${approx ? '約 ' : ''}${fmtDuration(v.min)}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Icon size={13} strokeWidth={1.8} />
+            <span className="num">{approx ? '約 ' : ''}{fmtDuration(v.min)}</span>
+            {key === 'transit' && v.lines?.length > 0 && <span className="lines">{v.lines.slice(0, 3).join(' → ')}</span>}
+          </a>
+        );
+      })}
+      {km != null && <span className="travel-km num">{km} km</span>}
     </div>
   );
 }
@@ -292,10 +352,11 @@ export default function DayPanel({
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={visibleStops.map((s) => s.id)} strategy={verticalListSortingStrategy}>
             {visibleStops.map((s, i) => {
-              const hint = i > 0 ? moveHint(visibleStops[i - 1], s) : null;
+              const prev = i > 0 ? visibleStops[i - 1] : null;
+              const hasHint = prev && prev.lat != null && s.lat != null;
               return (
                 <div key={s.id}>
-                  {hint ? <div className="move-hint">{hint.text}</div> : i > 0 && <div style={{ height: 8 }} />}
+                  {hasHint ? <TravelHint from={prev} to={s} day={day} navApp={navApp} /> : i > 0 && <div style={{ height: 8 }} />}
                   <SortableStop
                     stop={s}
                     index={i}

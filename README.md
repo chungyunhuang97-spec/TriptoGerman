@@ -16,6 +16,7 @@
 - **選擇結果**：地圖飛過去，卡片自動帶入中文名、當地原名、地址、座標、類型
 - **導航**：每張卡片有「在 Google Maps 開啟」與「導航」（大眾運輸），以「原名＋地址」查詢，會直接打開該地標頁面；設定中可改用 Apple 地圖
 - **Google Maps 備案**：搜不到時可一鍵改到 Google Maps 查；在電腦把 Google Maps 網址貼進搜尋框即可直接加入行程（不使用 Google API，免費）
+- **交通時間**：景點之間顯示步行・大眾運輸・開車各要多久（點一下開啟該路線）。有設定 Google 金鑰時用 Google Routes API（含 U-Bahn／S-Bahn 路線名稱），否則步行・開車用免費 OSRM，大眾運輸為估算
 - **冬季規則**：戶外景點超出 11:00–15:00 會提示；德國週日排購物會提示；顯示日出日落、天氣（出發前 16 天內）
 - **1/16 備案**：方案 A 新天鵝堡 / 方案 B Ingolstadt Village，可切換，地圖與交通跟著變
 - **離線**：PWA，可加到主畫面；行程資料與看過的地圖會快取
@@ -44,7 +45,17 @@ npm run dev
 npx vercel --prod
 ```
 
-`vercel.json` 已設定 SPA rewrite。
+`vercel.json` 已設定 SPA rewrite（`/api/*` 除外）。
+
+### Google 交通時間（選用）
+
+`api/directions.js` 是 Vercel serverless 函式，在伺服器端呼叫 Google Routes API，金鑰不會進前端。
+
+1. Google Cloud Console 建立專案、綁定帳單，啟用 **Routes API**
+2. 建立 API 金鑰，「API 限制」只勾 Routes API
+3. Vercel 專案 → Settings → Environment Variables 新增 `GOOGLE_MAPS_API_KEY`（Production），重新部署
+
+沒設定也能用：自動改用 OSRM 與估算值。結果會在瀏覽器快取 7 天、CDN 快取 1 天，用量很小。
 
 ## 資料備註
 
