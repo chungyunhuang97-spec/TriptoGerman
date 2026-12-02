@@ -31,7 +31,7 @@ npm run dev
 
 ## 共享編輯（Supabase）
 
-已接上 Supabase 的 **wat-app** 專案（`.env.production`），行程用的資料表與函式都加了 `trip_` 前綴，和 wat-app 原本的資料互不影響。結構在 `supabase/schema.sql`。
+已接上 Supabase 的 **wat-app** 專案（`.env.production`），行程用的資料表與函式都加了 `trip_` 前綴，和 wat-app 原本的資料互不影響。結構在 `supabase/schema.sql`；票券附件另在 `supabase/files.sql`（`trip_files` 表，寫入同樣需要 PIN）。
 
 1. 部署後打開網站 → 右上角設定 → 設定編輯 PIN →「建立共享旅程」
 2. 把網址（含 `?t=...`）和 PIN 傳給同行的人；第一次編輯時輸入 PIN 即可
