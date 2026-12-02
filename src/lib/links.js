@@ -85,3 +85,15 @@ export function parseGoogleMapsUrl(text) {
   if (lat == null && !name) return null;
   return { name, lat, lng };
 }
+
+/** a → b 的路線（mode: walk | transit | drive） */
+export function routeUrl(a, b, mode, navApp) {
+  const from = placeQuery(a) || coords(a) || '';
+  const to = placeQuery(b) || coords(b) || '';
+  if (navApp === 'apple') {
+    const flg = { walk: 'w', transit: 'r', drive: 'd' }[mode] || 'r';
+    return `https://maps.apple.com/?saddr=${encodeURIComponent(from)}&daddr=${encodeURIComponent(to)}&dirflg=${flg}`;
+  }
+  const tm = { walk: 'walking', transit: 'transit', drive: 'driving' }[mode] || 'transit';
+  return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(from)}&destination=${encodeURIComponent(to)}&travelmode=${tm}`;
+}

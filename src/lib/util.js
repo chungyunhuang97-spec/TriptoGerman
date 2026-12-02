@@ -67,16 +67,6 @@ export function haversineKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-/** 景點間移動估算（直線距離 × 1.3 的步行估計） */
-export function moveHint(a, b) {
-  if (a?.lat == null || b?.lat == null) return null;
-  const km = haversineKm(a, b) * 1.3;
-  if (km < 0.15) return { text: '就在附近', mode: 'walk' };
-  if (km <= 1.8) return { text: `步行約 ${Math.max(2, Math.round((km / 4.5) * 60))} 分`, mode: 'walk' };
-  if (km <= 25) return { text: `約 ${km.toFixed(1)} km・建議搭大眾運輸`, mode: 'transit' };
-  return { text: `約 ${Math.round(km)} km・需搭火車或巴士`, mode: 'far' };
-}
-
 /** 日出日落（NOAA 簡化公式），回傳當地時間 HH:MM */
 export function sunTimes(iso, lat, lng, tz) {
   const d = parseDate(iso);
