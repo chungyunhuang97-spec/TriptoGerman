@@ -1,5 +1,5 @@
 -- 德國行程 2027：Supabase 資料庫結構
--- 在 Supabase 專案的 SQL Editor 執行一次即可。
+-- 在 Supabase 專案的 SQL Editor 執行一次即可，接著再執行 2026-12-15-pin-lockout.sql（PIN 防暴力破解）。
 --
 -- 設計：
 --   * 表格完全不開放給 anon 直接讀寫（RLS 開啟、沒有任何 policy）。
