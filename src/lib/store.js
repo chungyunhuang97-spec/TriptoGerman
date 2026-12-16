@@ -219,12 +219,14 @@ export const store = {
     setSync({ status: 'saving' });
     try {
       if (upserts.length) {
-        const { error } = await supabase.rpc('trip_upsert_items', { p_trip: state.sync.tripId, p_pin: pin, p_items: upserts });
+        const { data, error } = await supabase.rpc('trip_upsert_items', { p_trip: state.sync.tripId, p_pin: pin, p_items: upserts });
         if (error) throw error;
+        if (data === false) throw new Error('PIN 錯誤');
       }
       if (deletes.length) {
-        const { error } = await supabase.rpc('trip_delete_items', { p_trip: state.sync.tripId, p_pin: pin, p_ids: deletes });
+        const { data, error } = await supabase.rpc('trip_delete_items', { p_trip: state.sync.tripId, p_pin: pin, p_ids: deletes });
         if (error) throw error;
+        if (data === false) throw new Error('PIN 錯誤');
       }
       upserts.forEach((i) => {
         if (pending.upserts[i.id] === i) delete pending.upserts[i.id];
