@@ -1,10 +1,38 @@
 import { useState } from 'react';
-import { Plus, ExternalLink } from 'lucide-react';
+import { Plus, ExternalLink, Check } from 'lucide-react';
 import { BOOKING_CATS, STATUS } from '../lib/constants';
 import { fmtDate, money } from '../lib/util';
 import { store } from '../lib/store';
+import Attachments from './Attachments';
 
-const NEXT = { todo: 'booked', booked: 'paid', paid: 'todo' };
+const BOOKING_STEPS = ['todo', 'booked', 'paid'];
+const TASK_STEPS = ['todo', 'booked'];
+
+/** 狀態分段按鈕：目前狀態永遠亮起，點別的選項才會改 */
+function StatusControl({ item, isTask }) {
+  const steps = isTask ? TASK_STEPS : BOOKING_STEPS;
+  const cur = isTask && item.status === 'paid' ? 'booked' : item.status;
+  return (
+    <div className="seg" role="radiogroup" aria-label="狀態" onClick={(e) => e.stopPropagation()}>
+      {steps.map((k) => {
+        const on = cur === k;
+        const label = isTask ? STATUS[k].taskLabel : STATUS[k].label;
+        return (
+          <button
+            key={k}
+            role="radio"
+            aria-checked={on}
+            className={`seg-opt ${k}${on ? ' on' : ''}`}
+            onClick={() => !on && store.patch(item.id, { status: k })}
+          >
+            {on && k !== 'todo' && <Check size={12} strokeWidth={2.5} />}
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function Bookings({ bookings, rates, onEdit, onAdd }) {
   const [filter, setFilter] = useState('pending');
@@ -68,9 +96,8 @@ export default function Bookings({ bookings, rates, onEdit, onAdd }) {
         {list.map((b) => {
           const Cat = BOOKING_CATS[b.cat] || BOOKING_CATS.prep;
           const isTask = b.cat === 'prep';
-          const label = isTask ? STATUS[b.status].taskLabel : STATUS[b.status].label;
           return (
-            <div className="bk" key={b.id}>
+            <div className={`bk st-${b.status}`} key={b.id}>
               <span className="ic">
                 <Cat.icon size={15} strokeWidth={1.7} />
               </span>
@@ -83,20 +110,17 @@ export default function Bookings({ bookings, rates, onEdit, onAdd }) {
                   {b.ref && <span>代號 {b.ref}</span>}
                 </div>
                 {b.note && <div className="xs muted" style={{ marginTop: 4 }}>{b.note}</div>}
-                {b.url && (
-                  <a className="btn sm" style={{ marginTop: 8 }} href={b.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-                    <ExternalLink size={13} />
-                    前往訂購
-                  </a>
-                )}
+                <div className="bk-actions">
+                  <StatusControl item={b} isTask={isTask} />
+                  {b.url && (
+                    <a className="btn ghost sm" href={b.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+                      <ExternalLink size={13} />
+                      {b.status === 'todo' ? '前往訂購' : '訂購網站'}
+                    </a>
+                  )}
+                </div>
+                {!isTask && (b.status !== 'todo' || b.files?.length > 0) && <Attachments item={b} />}
               </div>
-              <button
-                className={`status ${b.status}`}
-                onClick={() => store.patch(b.id, { status: isTask && b.status === 'booked' ? 'todo' : NEXT[b.status] })}
-                aria-label={`狀態：${label}，點擊切換`}
-              >
-                {label}
-              </button>
             </div>
           );
         })}
