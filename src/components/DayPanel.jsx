@@ -106,7 +106,8 @@ function TravelHint({ from, to, day, navApp }) {
   if (near) return <div className="move-hint">就在附近・步行 1 分</div>;
 
   const pending = !data;
-  const exact = data?.source === 'google';
+  const fromGoogle = data?.source === 'google' || data?.source === 'mixed';
+  const exact = data?.source === 'google' || data?.transitExact;
   const best = t.walk && t.walk.min <= 15 ? 'walk' : t.transit ? 'transit' : 'drive';
   const km = (t.walk && t.walk.min <= 15 ? t.walk.km : t.drive?.km ?? t.transit?.km ?? t.walk?.km);
 
@@ -134,6 +135,7 @@ function TravelHint({ from, to, day, navApp }) {
         );
       })}
       {km != null && <span className="travel-km num">{km} km</span>}
+      {fromGoogle && <span className="travel-src">Google Maps</span>}
     </div>
   );
 }

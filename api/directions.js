@@ -2,7 +2,11 @@
 // 不會出現在前端程式碼。沒有設定金鑰時回 501，前端會改用免費的 OSRM 與估算值。
 //
 // GET /api/directions?from=lat,lng&to=lat,lng&dep=2027-01-14T10:00:00Z
-// → { walk: {min, km}, transit: {min, km, lines: ['U4', 'S1']}, drive: {min, km}, source: 'google' }
+// → { walk: {min, km}, transit: {min, km, lines: ['U4', 'S1']}, drive: {min, km}, source: 'google', partial }
+//    partial = true 代表有些交通方式查詢失敗，前端會用原本的方案補上
+//
+// 可使用 Google 的 Maps Demo Key（免綁帳單，每個 API 每天 100 次）。額度用完或金鑰失效時回
+// 429 quota／503 key_error，附上 retryAfter（秒），這段時間前端直接改用 OSRM 與估算值。
 
 const ENDPOINT = 'https://routes.googleapis.com/directions/v2:computeRoutes';
 
@@ -38,7 +42,12 @@ async function compute(key, body, fieldMask) {
   });
   if (!r.ok) {
     const text = await r.text().catch(() => '');
-    throw new Error(`routes ${r.status}: ${text.slice(0, 200)}`);
+    const err = new Error(`routes ${r.status}: ${text.slice(0, 200)}`);
+    if (r.status === 429) err.pause = { status: 429, error: 'quota', seconds: 3600 };
+    else if (r.status === 401 || r.status === 403 || /API_KEY_INVALID|API key/i.test(text)) {
+      err.pause = { status: 503, error: 'key_error', seconds: 600 };
+    }
+    throw err;
   }
   const data = await r.json();
   return data.routes?.[0] || null;
@@ -84,6 +93,24 @@ function sameOrigin(req) {
   }
 }
 
+// 額度用完或金鑰失效後，暫停呼叫 Google 一段時間（同一個實例內有效）
+let paused = null; // { until, status, error }
+
+function sendPaused(res) {
+  const retryAfter = Math.max(1, Math.ceil((paused.until - Date.now()) / 1000));
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(paused.status).json({ error: paused.error, retryAfter });
+}
+
+// 步行超過這個直線距離就不查，省下額度
+const MAX_WALK_KM = 5;
+function straightKm(a, b) {
+  const rad = Math.PI / 180;
+  const x = (b.longitude - a.longitude) * rad * Math.cos(((a.latitude + b.latitude) / 2) * rad);
+  const y = (b.latitude - a.latitude) * rad;
+  return Math.hypot(x, y) * 6371;
+}
+
 const hits = new Map();
 function rateLimited(ip) {
   const now = Date.now();
@@ -106,7 +133,7 @@ export default async function handler(req, res) {
   }
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
   if (rateLimited(ip)) {
-    res.status(429).json({ error: 'rate_limited' });
+    res.status(429).json({ error: 'rate_limited', retryAfter: 60 });
     return;
   }
   const origin = parseLatLng(req.query.from);
@@ -125,30 +152,47 @@ export default async function handler(req, res) {
   const transitMask = `${mask},routes.legs.steps.transitDetails.transitLine.nameShort,routes.legs.steps.transitDetails.transitLine.name,routes.legs.steps.transitDetails.transitLine.vehicle.name`;
   const dep = req.query.dep ? nearFuture(req.query.dep) : null;
 
+  if (paused && Date.now() < paused.until) {
+    sendPaused(res);
+    return;
+  }
+
   const transit = async () => {
     const body = { ...base, travelMode: 'TRANSIT' };
-    if (dep) body.departureTime = dep.toISOString();
-    let route = await compute(key, body, transitMask).catch(() => null);
-    if (!route && dep) route = await compute(key, { ...base, travelMode: 'TRANSIT' }, transitMask).catch(() => null);
+    let route = null;
+    if (dep) {
+      route = await compute(key, { ...body, departureTime: dep.toISOString() }, transitMask).catch((e) => {
+        if (e.pause) throw e; // 額度或金鑰問題，重試也沒用
+        return null;
+      });
+    }
+    if (!route) route = await compute(key, body, transitMask);
     const out = toResult(route);
     return out ? { ...out, lines: transitLines(route) } : null;
   };
 
-  try {
-    const [walk, transitRes, drive] = await Promise.all([
-      compute(key, { ...base, travelMode: 'WALK' }, mask).then(toResult).catch(() => null),
-      transit(),
-      compute(key, { ...base, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE' }, mask).then(toResult).catch(() => null)
-    ]);
-    if (!walk && !transitRes && !drive) {
-      res.status(502).json({ error: 'no_routes' });
+  const settled = await Promise.allSettled([
+    straightKm(origin, destination) <= MAX_WALK_KM ? compute(key, { ...base, travelMode: 'WALK' }, mask).then(toResult) : null,
+    transit(),
+    compute(key, { ...base, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE' }, mask).then(toResult)
+  ]);
+  const errors = settled.filter((r) => r.status === 'rejected').map((r) => r.reason);
+  errors.forEach((e) => console.error('directions upstream error', e.message));
+  const pause = errors.find((e) => e.pause)?.pause;
+  if (pause) paused = { until: Date.now() + pause.seconds * 1000, status: pause.status, error: pause.error };
+
+  const [walk, transitRes, drive] = settled.map((r) => (r.status === 'fulfilled' ? r.value : null));
+  if (!walk && !transitRes && !drive) {
+    if (pause) {
+      sendPaused(res);
       return;
     }
-    // 同一組座標的結果一天內可由 CDN 快取，減少 API 用量
-    res.setHeader('Cache-Control', 'public, s-maxage=86400, max-age=3600');
-    res.status(200).json({ walk, transit: transitRes, drive, source: 'google' });
-  } catch (e) {
-    console.error('directions upstream error', e);
-    res.status(502).json({ error: 'upstream' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(502).json({ error: errors.length ? 'upstream' : 'no_routes' });
+    return;
   }
+  const partial = errors.length > 0;
+  // 同一組座標的完整結果一天內可由 CDN 快取，減少 API 用量；不完整的結果不快取
+  res.setHeader('Cache-Control', partial ? 'no-store' : 'public, s-maxage=86400, max-age=3600');
+  res.status(200).json({ walk, transit: transitRes, drive, source: 'google', partial });
 }

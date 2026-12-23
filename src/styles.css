@@ -214,6 +214,7 @@ a { color: inherit; }
 .travel-chip.best { border-color: var(--line-strong); background: var(--surface); color: var(--text); }
 .travel-chip .lines { color: var(--text-3); max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .travel-km { color: var(--text-3); margin-left: 2px; }
+.travel-src { color: var(--text-3); font-size: 11px; margin-left: auto; white-space: nowrap; }
 
 /* leg card */
 .leg {
