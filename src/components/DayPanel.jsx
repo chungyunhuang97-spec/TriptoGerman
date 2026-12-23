@@ -8,7 +8,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import {
   GripVertical, Navigation, MapPinned, Pencil, Sunrise, Sunset, BedDouble, Plus, ExternalLink,
-  Thermometer, CloudSnow, ChevronRight, Footprints, TramFront, Car
+  Thermometer, CloudSnow, ChevronRight, ChevronDown, Footprints, TramFront, Car
 } from 'lucide-react';
 import { CATEGORIES, CITIES, MODES, CLIMATE, OUTDOOR_START, OUTDOOR_END } from '../lib/constants';
 import { fmtDate, endTime, fmtDuration, outdoorWarning, sundayWarning, sunTimes, toMin, fromMin } from '../lib/util';
@@ -85,16 +85,68 @@ const TRAVEL_MODES = [
   { key: 'drive', icon: Car, label: '開車' }
 ];
 
-/** 兩個景點之間：步行・大眾運輸・開車各要多久（點一下開啟該交通方式的路線） */
+const fmtKm = (km) => (km < 1 ? `${Math.round(km * 1000)} 公尺` : `${km} 公里`);
+
+/** 逐步路線：大眾運輸列出哪站上車、往哪個方向、搭幾站；步行・開車列出轉彎指示 */
+function RouteSteps({ mode, steps, href, navApp }) {
+  return (
+    <div className="route-steps">
+      <ol>
+        {steps.map((s, i) => {
+          if (s.text) {
+            return (
+              <li key={i}>
+                <span className="rs-text">{s.text}</span>
+                {s.km > 0 && <span className="rs-sub num">{fmtKm(s.km)}</span>}
+              </li>
+            );
+          }
+          if (s.walk) {
+            return (
+              <li key={i}>
+                <Footprints size={14} strokeWidth={1.8} />
+                <span>步行 {fmtDuration(s.walk)}</span>
+                {s.km > 0 && <span className="rs-sub num">{fmtKm(s.km)}</span>}
+              </li>
+            );
+          }
+          return (
+            <li key={i}>
+              <span className="rs-line" style={s.color ? { background: s.color, color: s.textColor || '#fff' } : undefined}>
+                {s.line || s.vehicle}
+              </span>
+              <span className="grow">
+                <div className="rs-stop">上車・{s.from}</div>
+                <div className="rs-sub">
+                  {[s.headsign && `往 ${s.headsign}`, s.stops && `搭 ${s.stops} 站`, fmtDuration(s.min)].filter(Boolean).join('・')}
+                </div>
+                <div className="rs-stop">下車・{s.to}</div>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <a className="btn sm" href={href} target="_blank" rel="noreferrer">
+        <Navigation size={14} />
+        {navApp === 'apple' ? '用 Apple 地圖導航' : '用 Google Maps 導航'}
+      </a>
+      {mode === 'transit' && <p className="xs faint">路線依平常班次推算，發車時間與停駛請以當天的地圖為準。</p>}
+    </div>
+  );
+}
+
+/** 兩個景點之間：步行・大眾運輸・開車各要多久（點一下展開逐步路線；沒有路線資料時開啟地圖） */
 function TravelHint({ from, to, day, navApp }) {
   const tz = CITIES[day.city]?.tz;
   const dep = zonedIso(day.date, endTime(from.time, from.duration) || from.time, tz);
   const quick = useMemo(() => estimateTravel(from, to), [from.lat, from.lng, to.lat, to.lng]);
   const [data, setData] = useState(null);
+  const [open, setOpen] = useState(null); // 展開中的交通方式
 
   useEffect(() => {
     let alive = true;
     setData(null);
+    setOpen(null);
     getTravel(from, to, dep).then((d) => alive && d && setData(d));
     return () => {
       alive = false;
@@ -117,25 +169,50 @@ function TravelHint({ from, to, day, navApp }) {
         const v = t[key];
         if (!v) return null;
         const approx = key === 'transit' && !exact;
+        const cls = `travel-chip${best === key ? ' best' : ''}`;
+        const time = `${label} ${approx ? '約 ' : ''}${fmtDuration(v.min)}`;
+        const body = (
+          <>
+            <Icon size={13} strokeWidth={1.8} />
+            <span className="num">{approx ? '約 ' : ''}{fmtDuration(v.min)}</span>
+            {key === 'transit' && v.lines?.length > 0 && <span className="lines">{v.lines.slice(0, 3).join(' → ')}</span>}
+          </>
+        );
+        if (v.steps?.length) {
+          return (
+            <button
+              key={key}
+              type="button"
+              className={`${cls}${open === key ? ' open' : ''}`}
+              aria-expanded={open === key}
+              aria-label={`${time}，${open === key ? '收合' : '展開'}路線`}
+              onClick={() => setOpen(open === key ? null : key)}
+            >
+              {body}
+              <ChevronDown size={12} className="chev" />
+            </button>
+          );
+        }
         return (
           <a
             key={key}
-            className={`travel-chip${best === key ? ' best' : ''}`}
+            className={cls}
             href={routeUrl(from, to, key, navApp)}
             target="_blank"
             rel="noreferrer"
             title={`${label}${approx ? '（估算）' : ''}・在地圖查看路線`}
-            aria-label={`${label} ${approx ? '約 ' : ''}${fmtDuration(v.min)}`}
+            aria-label={time}
             onClick={(e) => e.stopPropagation()}
           >
-            <Icon size={13} strokeWidth={1.8} />
-            <span className="num">{approx ? '約 ' : ''}{fmtDuration(v.min)}</span>
-            {key === 'transit' && v.lines?.length > 0 && <span className="lines">{v.lines.slice(0, 3).join(' → ')}</span>}
+            {body}
           </a>
         );
       })}
       {km != null && <span className="travel-km num">{km} km</span>}
       {fromGoogle && <span className="travel-src">Google Maps</span>}
+      {open && t[open]?.steps?.length > 0 && (
+        <RouteSteps mode={open} steps={t[open].steps} href={routeUrl(from, to, open, navApp)} navApp={navApp} />
+      )}
     </div>
   );
 }

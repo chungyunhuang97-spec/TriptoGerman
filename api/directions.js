@@ -3,6 +3,9 @@
 //
 // GET /api/directions?from=lat,lng&to=lat,lng&dep=2027-01-14T10:00:00Z
 // → { walk: {min, km}, transit: {min, km, lines: ['U4', 'S1']}, drive: {min, km}, source: 'google', partial }
+//    每項另有 steps（逐步路線，同一次查詢附帶，不多花額度）：
+//      大眾運輸 [{ walk: 分, km } | { line, vehicle, color, textColor, from, to, headsign, stops, min }]
+//      步行・開車 [{ text, km }]
 //    partial = true 代表有些交通方式查詢失敗，前端會用原本的方案補上
 //
 // 可使用 Google 的 Maps Demo Key（免綁帳單，每個 API 每天 100 次）。額度用完或金鑰失效時回
@@ -58,15 +61,59 @@ const toResult = (route) =>
     ? { min: Math.max(1, Math.round(parseInt(route.duration, 10) / 60)), km: Math.round((route.distanceMeters || 0) / 100) / 10 }
     : null;
 
-function transitLines(route) {
-  const lines = [];
-  for (const leg of route?.legs || []) {
-    for (const step of leg.steps || []) {
-      const line = step.transitDetails?.transitLine;
-      if (!line) continue;
-      const name = line.nameShort || line.name || line.vehicle?.name?.text;
-      if (name && lines[lines.length - 1] !== name) lines.push(name);
+const seconds = (d) => parseInt(d, 10) || 0;
+const toKm = (m) => Math.round((m || 0) / 100) / 10;
+const allSteps = (route) => (route?.legs || []).flatMap((leg) => leg.steps || []);
+const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : null);
+
+/** 大眾運輸的逐步路線：連續的步行合併成一段 */
+function transitSteps(route) {
+  const out = [];
+  let walk = null;
+  for (const step of allSteps(route)) {
+    const t = step.transitDetails;
+    if (!t) {
+      if (!walk) out.push((walk = { sec: 0, m: 0 }));
+      walk.sec += seconds(step.staticDuration);
+      walk.m += step.distanceMeters || 0;
+      continue;
     }
+    walk = null;
+    const line = t.transitLine || {};
+    const stop = t.stopDetails || {};
+    const ride = (Date.parse(stop.arrivalTime) - Date.parse(stop.departureTime)) / 1000 || seconds(step.staticDuration);
+    out.push({
+      line: line.nameShort || line.name || '',
+      vehicle: line.vehicle?.name?.text || '',
+      color: hex(line.color),
+      textColor: hex(line.textColor),
+      from: stop.departureStop?.name || '',
+      to: stop.arrivalStop?.name || '',
+      headsign: t.headsign || '',
+      stops: t.stopCount || 0,
+      min: Math.max(1, Math.round(ride / 60))
+    });
+  }
+  return out
+    .map((s) => (s.sec == null ? s : { walk: Math.round(s.sec / 60), km: toKm(s.m) }))
+    .filter((s) => s.walk !== 0);
+}
+
+const roadSteps = (route) =>
+  allSteps(route)
+    .filter((s) => s.navigationInstruction?.instructions)
+    .map((s) => ({ text: s.navigationInstruction.instructions, km: Math.round((s.distanceMeters || 0) / 10) / 100 }));
+
+const toRoad = (route) => {
+  const out = toResult(route);
+  return out && { ...out, steps: roadSteps(route) };
+};
+
+function transitLines(steps) {
+  const lines = [];
+  for (const s of steps) {
+    const name = s.line || s.vehicle;
+    if (name && lines[lines.length - 1] !== name) lines.push(name);
   }
   return lines;
 }
@@ -149,7 +196,16 @@ export default async function handler(req, res) {
 
   const base = { origin: waypoint(origin), destination: waypoint(destination), languageCode: 'zh-TW', units: 'METRIC' };
   const mask = 'routes.duration,routes.distanceMeters';
-  const transitMask = `${mask},routes.legs.steps.transitDetails.transitLine.nameShort,routes.legs.steps.transitDetails.transitLine.name,routes.legs.steps.transitDetails.transitLine.vehicle.name`;
+  const roadMask = `${mask},routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction.instructions`;
+  const transitMask = [
+    mask,
+    'distanceMeters',
+    'staticDuration',
+    'transitDetails.headsign',
+    'transitDetails.stopCount',
+    'transitDetails.stopDetails',
+    'transitDetails.transitLine'
+  ].join(',routes.legs.steps.');
   const dep = req.query.dep ? nearFuture(req.query.dep) : null;
 
   if (paused && Date.now() < paused.until) {
@@ -168,13 +224,15 @@ export default async function handler(req, res) {
     }
     if (!route) route = await compute(key, body, transitMask);
     const out = toResult(route);
-    return out ? { ...out, lines: transitLines(route) } : null;
+    if (!out) return null;
+    const steps = transitSteps(route);
+    return { ...out, lines: transitLines(steps), steps };
   };
 
   const settled = await Promise.allSettled([
-    straightKm(origin, destination) <= MAX_WALK_KM ? compute(key, { ...base, travelMode: 'WALK' }, mask).then(toResult) : null,
+    straightKm(origin, destination) <= MAX_WALK_KM ? compute(key, { ...base, travelMode: 'WALK' }, roadMask).then(toRoad) : null,
     transit(),
-    compute(key, { ...base, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE' }, mask).then(toResult)
+    compute(key, { ...base, travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE' }, roadMask).then(toRoad)
   ]);
   const errors = settled.filter((r) => r.status === 'rejected').map((r) => r.reason);
   errors.forEach((e) => console.error('directions upstream error', e.message));
