@@ -1,12 +1,14 @@
 // 景點之間的交通時間：步行・大眾運輸・開車
-// 1. 先查快取（記憶體 + localStorage，7 天）
+// 1. 先查快取（記憶體 + localStorage；Google 結果 7 天，備援結果 1 小時後會再試 Google）
 // 2. /api/directions（Google Routes API，經伺服器代理，金鑰不進前端）
-// 3. 沒設定金鑰或失敗：步行・開車改用免費 OSRM（routing.openstreetmap.de），大眾運輸用距離估算
+// 3. 沒設定金鑰、額度用完或失敗：步行・開車改用免費 OSRM（routing.openstreetmap.de），大眾運輸用距離估算
 // 4. 離線：全部用距離估算
 import { haversineKm } from './util';
 
 const TTL = 7 * 86400_000;
-const LS_KEY = 'trip_travel_v1';
+const FALLBACK_TTL = 3600_000;
+const LS_KEY = 'trip_travel_v2';
+const PAUSE_KEY = 'trip_travel_pause'; // 額度用完時，記住何時可以再試 Google
 const mem = new Map();
 let apiState = 'unknown'; // unknown | ok | off（沒有 API 或沒設金鑰，這次開啟不再嘗試）
 
@@ -15,6 +17,22 @@ function loadStore() {
     return JSON.parse(localStorage.getItem(LS_KEY) || '{}');
   } catch {
     return {};
+  }
+}
+
+let pausedUntil = 0;
+try {
+  pausedUntil = Number(localStorage.getItem(PAUSE_KEY)) || 0;
+} catch {
+  /* 無痕模式 */
+}
+
+function pauseGoogle(seconds) {
+  pausedUntil = Date.now() + seconds * 1000;
+  try {
+    localStorage.setItem(PAUSE_KEY, String(pausedUntil));
+  } catch {
+    /* 無痕模式 */
   }
 }
 
@@ -70,7 +88,7 @@ async function fetchJson(url, ms = 8000) {
 }
 
 async function fromGoogle(a, b, dep) {
-  if (apiState === 'off') return null;
+  if (apiState === 'off' || Date.now() < pausedUntil) return null;
   const q = new URLSearchParams({ from: `${a.lat},${a.lng}`, to: `${b.lat},${b.lng}` });
   if (dep) q.set('dep', dep);
   try {
@@ -80,6 +98,7 @@ async function fromGoogle(a, b, dep) {
       return data;
     }
     if (status === 404 || status === 501) apiState = 'off';
+    else if (data?.retryAfter) pauseGoogle(data.retryAfter);
   } catch {
     /* 網路錯誤：下次再試 */
   }
@@ -123,27 +142,30 @@ export async function getTravel(a, b, dep) {
   const key = cacheKey(a, b);
   if (mem.has(key)) return mem.get(key);
   const stored = loadStore()[key];
-  if (stored && Date.now() - stored.t < TTL) {
-    mem.set(key, Promise.resolve(stored.v));
-    return stored.v;
-  }
+  const age = stored ? Date.now() - stored.t : Infinity;
+  if (age < (stored?.v.source === 'google' ? TTL : FALLBACK_TTL)) return stored.v;
   const p = (async () => {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return estimateTravel(a, b);
+    // 離線或查詢失敗時，過期的備援結果仍比純距離估算準
+    const last = age < TTL ? stored.v : estimateTravel(a, b);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return last;
     const g = await fromGoogle(a, b, dep);
-    if (g) {
+    if (g && !g.partial) {
       saveEntry(key, g);
       return g;
     }
     const o = await fromOsm(a, b);
-    if (o) {
-      saveEntry(key, o);
-      return o;
-    }
-    return estimateTravel(a, b);
+    if (!o && !g) return last;
+    // Google 只查到一部分（例如額度剛好用完）：缺的用備援補上
+    const est = o || estimateTravel(a, b);
+    const out = g
+      ? { walk: g.walk || est.walk, transit: g.transit || est.transit, drive: g.drive || est.drive, source: 'mixed', transitExact: !!g.transit }
+      : o;
+    saveEntry(key, out);
+    return out;
   })();
   mem.set(key, p);
   const out = await p;
-  if (out.source === 'estimate') mem.delete(key); // 估算值不長期保留，之後有網路再查
+  if (out.source !== 'google') mem.delete(key); // 備援結果不長期保留，之後再試 Google
   return out;
 }
 

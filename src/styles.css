@@ -213,7 +213,22 @@ a { color: inherit; }
 .travel-chip:hover { background: var(--surface-2); }
 .travel-chip.best { border-color: var(--line-strong); background: var(--surface); color: var(--text); }
 .travel-chip .lines { color: var(--text-3); max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.travel-chip { background: none; font: inherit; cursor: pointer; }
+button.travel-chip.best { background: var(--surface); }
+button.travel-chip.open { border-color: var(--text-3); color: var(--text); }
+.travel-chip .chev { color: var(--text-3); transition: transform .15s; }
+.travel-chip.open .chev { transform: rotate(180deg); }
+.route-steps { flex: 0 0 100%; margin: 4px 0 6px; padding: 12px; border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 13px; }
+.route-steps ol { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; }
+.route-steps li { display: flex; align-items: flex-start; gap: 8px; }
+.route-steps li > svg { flex: none; margin-top: 3px; }
+.route-steps .rs-text { flex: 1; white-space: pre-line; }
+.route-steps .rs-line { flex: none; min-width: 32px; max-width: 7em; padding: 1px 6px; border-radius: 4px; background: var(--text-2); color: #fff; font-size: 12px; font-weight: 600; text-align: center; }
+.route-steps .rs-stop { color: var(--text); }
+.route-steps .rs-sub { color: var(--text-2); font-size: 12px; }
+.route-steps p { margin: 8px 0 0; }
 .travel-km { color: var(--text-3); margin-left: 2px; }
+.travel-src { color: var(--text-3); font-size: 11px; margin-left: auto; white-space: nowrap; }
 
 /* leg card */
 .leg {
